@@ -1,0 +1,5 @@
+#!/bin/sh
+# flush: has the copy's file system write to the node's disk what it still
+# holds in memory.
+
+sync -f "${KSV_VOLUME:-/volume}"

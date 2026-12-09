@@ -1,0 +1,5 @@
+#!/bin/sh
+# since: prints the `saved` stamp: up to when the copy's changes are saved.
+# What is not saved is from after that. It fails when there is no stamp.
+
+cat "${KSV_STAMPS:-/run/ksv}/saved"
