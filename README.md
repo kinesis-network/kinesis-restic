@@ -114,7 +114,7 @@ The tests run the script files. Two variables change how:
 - `HELPER_SCRIPTS` names the folder with the scripts. Without it the
   repository's `scripts/` are run.
 
-The workflow also runs the tests inside the built image, against `/ksv`,
+`build.sh` also runs the tests inside the built image, against `/ksv`,
 with the image's own tools.
 
 ## Build
@@ -132,13 +132,14 @@ inside the image the archive gives:
 | `kinesis-restic-amd64.tar.gz`, `kinesis-restic-arm64.tar.gz` | The image for one CPU type. The archive names no tag: `docker load` prints the image's id. |
 
 The workflow (`.github/workflows/build.yml`) runs the tests and `build.sh`
-on every pull request and every push to main, and keeps the two archives
-as the run's artifacts.
+for a release tag only (below). A pull request and a push to main run
+nothing: run `go test ./...` and `./build.sh` before a change is merged.
 
 ## Releases
 
-A tag `v<version>` makes a release: the workflow builds and tests as
-above, and attaches the two archives to a release of that name.
+A tag `v<version>` makes a release: the workflow runs the tests and
+`build.sh`, and attaches the two archives to a release of that name. When
+a test or the build fails, no release is made.
 
 ```
 git tag v1.0.0 && git push origin v1.0.0
