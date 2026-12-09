@@ -369,6 +369,43 @@ func TestTakeInScripts(t *testing.T) {
 	check(t, err != nil, "settle waited for a save that did not begin")
 }
 
+// The app can write the staging folder too. A name with line breaks in it
+// that reads as options of find is not run, and one that reads as a path
+// of its own is not noted.
+func TestMoveRunsNothingANameSays(t *testing.T) {
+	h := newHelper(t)
+	h.write("x", "old")
+	h.write("d\n/kept", "")
+	aSecond()
+	h.ok("begin")
+	h.ok("settle")
+	ran := h.stamps + ".ran"
+	name := "x\n-exec\nsh\n-c\n: > \"$KSV_STAMPS.ran\"\n;"
+	must(t, h.takeIn(nil, nil, func(staging string) {
+		stage(t, staging, name, "")
+		stage(t, staging, "d\n/tmp", "")
+	}))
+	_, err := os.Stat(ran)
+	check(t, os.IsNotExist(err), "move ran what a file's name said")
+	check(t, !strings.Contains(h.stamp("taken"), " /tmp\n"), "move noted a path a name said")
+}
+
+// A link in the staging folder's place would bring files from outside the
+// copy: the take-in fails, and nothing comes.
+func TestMoveRefusesALinkedStagingFolder(t *testing.T) {
+	h := newHelper(t)
+	h.ok("begin")
+	h.ok("settle")
+	outside := t.TempDir()
+	must(t, os.WriteFile(filepath.Join(outside, "theirs"), nil, 0600))
+	err := h.takeIn(nil, nil, func(staging string) {
+		must(t, os.Remove(staging))
+		must(t, os.Symlink(outside, staging))
+	})
+	check(t, err != nil, "a take-in through a link in the staging folder's place")
+	check(t, !h.exists("theirs"), "a file from outside the copy came in")
+}
+
 // What a take-in moved in is no change of the app's: a look does not count
 // it, or every node would answer every save with a save. A change after
 // that is one. A note ends with the save that passes it.
