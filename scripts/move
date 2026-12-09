@@ -12,6 +12,14 @@
 # A link is replaced, never followed, and nothing is removed behind one: what
 # is there is not the path the other node meant.
 #
+# What is the node's own among the paths to remove is asked at two times.
+# Before the first path goes, of a folder and of a file with more than one
+# name (d, h): a removal moves the change time of the folder it is in and
+# of the file's other names, and those would then pass for the node's own
+# and stay behind. Just before it goes, of every other path (f): the app
+# runs all the while, and what it wrote a moment ago stays. A path that is
+# no longer what was asked about is asked about again.
+#
 # Then it checks that every file that was to come is there (take.paths), and
 # notes the change time of what it moved and of the folders it moved into
 # (`taken`): a look does not take those for the app's changes. It removes
@@ -59,15 +67,34 @@ if [ -s "$d/drop.paths" ]; then
 	while IFS= read -r p; do
 		t="$v$p"
 		[ -e "$t" ] || [ -L "$t" ] || continue
-		linked "$t" && continue
-		own "$t" && continue
+		k=f
 		if [ -d "$t" ] && [ ! -L "$t" ]; then
+			k=d
+		elif [ ! -L "$t" ] && [ "$(stat -c %h "$t" 2>/dev/null)" != 1 ]; then
+			k=h
+		fi
+		if [ "$k" != f ]; then
+			own "$t" && continue
+		fi
+		printf '%s%s\n' "$k" "$t" || exit 1
+	done < "$d/drop.paths" > "$d/drop.now" || exit 1
+	while IFS= read -r t; do
+		case "$t" in d*) k=d ;; h*) k=h ;; *) k=f ;; esac
+		t="${t#?}"
+		linked "$t" && continue
+		if [ -d "$t" ] && [ ! -L "$t" ]; then
+			if [ "$k" != d ]; then
+				own "$t" && continue
+			fi
 			rmdir "$t" 2>/dev/null || continue
 		else
+			if [ "$k" != h ] || [ -L "$t" ]; then
+				own "$t" && continue
+			fi
 			rm -f "$t" || exit 1
 		fi
-		printf '%s\n' "${t%/*}" >> "$d/moved.dirs"
-	done < "$d/drop.paths"
+		printf '%s\n' "${t%/*}" >> "$d/moved.dirs" || exit 1
+	done < "$d/drop.now"
 fi
 if [ -s "$d/take.paths" ]; then
 	while IFS= read -r p; do
@@ -81,4 +108,5 @@ rm -rf "$v/.ksv" || exit 1
 	sort -u "$d/moved.dirs" | tr '\n' '\0' | xargs -0 -r stat -c '%Z %n'
 	stat -c '%Z %n' "$v"
 } >> "$d/taken" 2>/dev/null
-rm -f "$d/take.patterns" "$d/take.paths" "$d/drop.paths" "$d/moved" "$d/moved.dirs"
+rm -f "$d/take.patterns" "$d/take.paths" "$d/drop.paths" "$d/drop.now" "$d/moved" \
+	"$d/moved.dirs"

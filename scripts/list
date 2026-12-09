@@ -13,6 +13,7 @@ d="${KSV_STAMPS:-/run/ksv}"; v="${KSV_VOLUME:-/volume}"
 mkdir -p "$d" || exit 1
 if [ "$KSV_LIST" = take.patterns ]; then
 	rm -rf "$v/.ksv" || exit 1
-	rm -f "$d/take.paths" "$d/drop.paths" "$d/moved" "$d/moved.dirs"
+	rm -f "$d/take.paths" "$d/drop.paths" "$d/drop.now" "$d/moved" \
+		"$d/moved.dirs"
 fi
 cat > "$d/$KSV_LIST"

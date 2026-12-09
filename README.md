@@ -80,7 +80,7 @@ The comment at the top of each script says what it does and why.
 | `look` | `look` | When the node last looked. |
 | `taken` | `move`, `done` | The change time and path of what a take-in put in place, one a line. `look` does not count a path whose change time is still the noted one. `done` drops the notes below the `saved` stamp. |
 | `take.patterns`, `take.paths`, `drop.paths` | `list` | A take-in's lists. `move` removes them. |
-| `moved`, `moved.dirs` | `move` | Its own working lists, removed when it ends well. |
+| `drop.now`, `moved`, `moved.dirs` | `move` | Its own working lists, removed when it ends well. |
 
 **The order of a take-in**
 
@@ -184,6 +184,14 @@ docker tag <id> kinesis-restic:dev
   the noted change time and `look` does not count the change. The next
   save of the copy still has it: restic reads the files themselves. The
   node saves a copy at least once an hour, whatever the looks say.
+- A folder the other nodes removed stays, empty, when the app on this node
+  changed what is in it (added, removed or renamed something) after its
+  own save began: the folder is then this node's own change, and is in
+  its next save.
+- A file with more than one name (a hard link) is judged with the folders,
+  before the first path goes: the removal of one name moves the change
+  time of the others. When the app changes such a file in the seconds a
+  removal takes, and the other nodes removed it, the change goes with it.
 
 ## What the image carries
 

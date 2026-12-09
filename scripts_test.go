@@ -273,6 +273,13 @@ func TestTakeInScripts(t *testing.T) {
 	h.write("own.txt", "old")
 	h.write("own-gone.txt", "old")
 	h.write("dir/a", "a")
+	// Folders the other node removed with what was in them: one the app
+	// left alone, and one the app makes a file in after the save began.
+	h.write("gone-dir/sub/f", "old")
+	h.write("kept-dir/old", "old")
+	// A file with two names, both of which the other node removed.
+	h.write("twin-a", "old")
+	must(t, os.Link(h.path("twin-a"), h.path("twin-b")))
 	// A link the other node made a file of, and a link of the node's own
 	// that the other node removed a file behind.
 	h.write("target/keep", "kept")
@@ -290,12 +297,16 @@ func TestTakeInScripts(t *testing.T) {
 	// The app goes on writing while the other nodes' files come.
 	h.write("own.txt", "mine")
 	h.write("own-gone.txt", "mine")
+	h.write("kept-dir/new", "mine")
 	// What an earlier take-in left.
 	h.write(".ksv/in/stale", "left")
 	must(t, os.WriteFile(filepath.Join(h.stamps, "drop.paths"), []byte("/keep.txt\n"), 0600))
 
 	take := []string{"/keep.txt", "/own.txt", "/dir/b", "/" + odd, "/.hidden", "/link", "/new/sub/f"}
-	drop := []string{"/own-gone.txt", "/gone.txt", "/a/x"}
+	drop := []string{
+		"/own-gone.txt", "/gone.txt", "/a/x", "/twin-a", "/twin-b",
+		"/gone-dir/sub/f", "/gone-dir/sub", "/gone-dir", "/kept-dir/old", "/kept-dir",
+	}
 	must(t, h.takeIn(take, drop, func(staging string) {
 		check(t, !h.exists(".ksv/in/stale"), "an earlier take-in's files are still staged")
 		stage(t, staging, "keep.txt", "theirs")
@@ -316,6 +327,13 @@ func TestTakeInScripts(t *testing.T) {
 	equal(t, h.read("own.txt"), "mine", "a file the app changed after the save began")
 	check(t, !h.exists("gone.txt"), "a file the other node removed is still there")
 	equal(t, h.read("own-gone.txt"), "mine", "a removed file the app changed after the save began")
+	// A folder goes with what was in it, though each removal in it moved
+	// its change time. One the app made a file in stays, with that file.
+	check(t, !h.exists("gone-dir"), "a folder the other node removed is still there")
+	check(t, !h.exists("kept-dir/old"), "a file the other node removed is still in its folder")
+	equal(t, h.read("kept-dir/new"), "mine", "a file the app made in a removed folder")
+	// Both names go, though the removal of one moved the other's change time.
+	check(t, !h.exists("twin-a") && !h.exists("twin-b"), "a name of a removed file is still there")
 	// The link is replaced by the file, and nothing went into its folder.
 	is, err := os.Lstat(h.path("link"))
 	must(t, err)
@@ -329,7 +347,8 @@ func TestTakeInScripts(t *testing.T) {
 	// Nothing of the take-in is left but its notes: the change time of
 	// what it moved, and of the folders it moved into.
 	check(t, !h.exists(".ksv"), "the staging folder is still there")
-	for _, name := range []string{"take.patterns", "take.paths", "drop.paths", "moved", "moved.dirs"} {
+	lists := []string{"take.patterns", "take.paths", "drop.paths", "drop.now", "moved", "moved.dirs"}
+	for _, name := range lists {
 		_, err := os.Stat(filepath.Join(h.stamps, name))
 		check(t, errors.Is(err, os.ErrNotExist), "a list is left: "+name)
 	}
