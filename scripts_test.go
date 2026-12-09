@@ -369,6 +369,23 @@ func TestTakeInScripts(t *testing.T) {
 	check(t, err != nil, "settle waited for a save that did not begin")
 }
 
+// The app can write the staging folder too. A name with line breaks in it
+// that reads as options of find is not run.
+func TestMoveRunsNothingANameSays(t *testing.T) {
+	h := newHelper(t)
+	h.write("x", "old")
+	aSecond()
+	h.ok("begin")
+	h.ok("settle")
+	ran := h.stamps + ".ran"
+	name := "x\n-exec\nsh\n-c\n: > \"$KSV_STAMPS.ran\"\n;"
+	must(t, h.takeIn(nil, nil, func(staging string) {
+		stage(t, staging, name, "")
+	}))
+	_, err := os.Stat(ran)
+	check(t, os.IsNotExist(err), "move ran what a file's name said")
+}
+
 // What a take-in moved in is no change of the app's: a look does not count
 // it, or every node would answer every save with a save. A change after
 // that is one. A note ends with the save that passes it.
