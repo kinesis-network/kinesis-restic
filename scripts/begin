@@ -1,0 +1,14 @@
+#!/bin/sh
+# begin: a save begins.
+#
+# Notes when a save begins, two seconds early (`saving`): a file's change
+# time is the kernel's coarse clock, in whole seconds here, and a write just
+# before restic reads the file must not count as saved by a rounding.
+# KSV_MARGIN sets another number of seconds.
+#
+# It also notes the second itself (`began`), for a take-in that follows the
+# save (`settle`, `move`).
+
+d="${KSV_STAMPS:-/run/ksv}"
+mkdir -p "$d" && now="$(date +%s)" && echo "$now" > "$d/began" &&
+	echo "$(( now - ${KSV_MARGIN:-2} ))" > "$d/saving"

@@ -1,0 +1,19 @@
+#!/bin/sh
+# list: writes its input as one of a take-in's lists.
+#
+# KSV_LIST names the list: take.patterns (what restic's --include-file
+# reads), take.paths (the files that are to come) or drop.paths (the paths
+# the other nodes removed). One path a line, each from the copy's top
+# ("/a/b").
+#
+# For take.patterns, the first list of a take-in, it clears what an earlier
+# take-in left: the staging folder and the other lists.
+
+d="${KSV_STAMPS:-/run/ksv}"; v="${KSV_VOLUME:-/volume}"
+mkdir -p "$d" || exit 1
+if [ "$KSV_LIST" = take.patterns ]; then
+	rm -rf "$v/.ksv" || exit 1
+	rm -f "$d/take.paths" "$d/drop.paths" "$d/drop.now" "$d/moved" \
+		"$d/moved.dirs"
+fi
+cat > "$d/$KSV_LIST"

@@ -1,0 +1,64 @@
+name: Build
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    # v<version>, as the README says: no other tag makes a release.
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      # The script files, with the runner's own tools.
+      - name: Test the scripts
+        run: |
+          go vet ./...
+          go test ./...
+
+      # arm64 is built and run on an amd64 runner.
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      # One archive a platform, and the tests once more inside each image
+      # (build.sh).
+      - name: Build the image and test in it
+        run: ./build.sh amd64 arm64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kinesis-restic
+          path: kinesis-restic-*.tar.gz
+          if-no-files-found: error
+
+  # A tag v<version> makes a release with the archives the build above
+  # made and tested (README, "Releases"). Nodes download them from there.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: kinesis-restic
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "$GITHUB_REF_NAME" --generate-notes \
+            kinesis-restic-*.tar.gz

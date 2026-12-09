@@ -1,0 +1,112 @@
+#!/bin/sh
+# move: puts what a take-in brought into place, and removes what the other
+# nodes removed.
+#
+# The files to bring are in the staging folder (<copy>/.ksv/in), where restic
+# restored them. A file comes whole or not at all: it is moved from the
+# staging folder, on the copy's own file system. A file or folder the app
+# changed after the second the node's own save began in (`began`) is the
+# node's own by now, and is left as it is (`settle`: a change in that second
+# is one the save has read).
+#
+# A link is replaced, never followed, and nothing is removed behind one: what
+# is there is not the path the other node meant.
+#
+# What is the node's own among the paths to remove is asked at two times.
+# Before the first path goes, of a folder and of a file with more than one
+# name (d, h): a removal moves the change time of the folder it is in and
+# of the file's other names, and those would then pass for the node's own
+# and stay behind. Just before it goes, of every other path (f): the app
+# runs all the while, and what it wrote a moment ago stays. A path that is
+# no longer what was asked about is asked about again.
+#
+# Then it checks that every file that was to come is there (take.paths), and
+# notes the change time of what it moved and of the folders it moved into
+# (`taken`): a look does not take those for the app's changes. It removes
+# the staging folder and the lists.
+
+d="${KSV_STAMPS:-/run/ksv}"; v="${KSV_VOLUME:-/volume}"
+s="$v/.ksv/in"
+since="$(cat "$d/began" 2>/dev/null)"
+[ -n "$since" ] || { echo "no stamp of the node's own save" >&2; exit 1; }
+own() { [ "$(stat -c %Z "$1" 2>/dev/null || echo 0)" -gt "$since" ]; }
+linked() {
+	q="${1%/*}"
+	while [ -n "$q" ] && [ "$q" != "$v" ]; do
+		[ -L "$q" ] && return 0
+		q="${q%/*}"
+	done
+	return 1
+}
+: > "$d/moved"; : > "$d/moved.dirs"
+merge() {
+	for e in "$s$1"/* "$s$1"/.[!.]* "$s$1"/..?*; do
+		[ -e "$e" ] || [ -L "$e" ] || continue
+		t="$v$1/${e##*/}"
+		if [ -d "$e" ] && [ ! -L "$e" ] && [ -d "$t" ] && [ ! -L "$t" ]; then
+			merge "$1/${e##*/}" || return 1
+			continue
+		fi
+		if [ -e "$t" ] || [ -L "$t" ]; then
+			own "$t" && continue
+			if [ -L "$t" ]; then
+				rm -f "$t" || return 1
+			elif [ -d "$t" ]; then
+				rm -rf "$t" || return 1
+			elif [ -d "$e" ] && [ ! -L "$e" ]; then
+				rm -f "$t" || return 1
+			fi
+		fi
+		mv -f "$e" "$t" || return 1
+		printf '%s\n' "$t" >> "$d/moved"
+		printf '%s\n' "$v$1" >> "$d/moved.dirs"
+	done
+}
+if [ -d "$s" ]; then merge "" || exit 1; fi
+if [ -s "$d/drop.paths" ]; then
+	while IFS= read -r p; do
+		t="$v$p"
+		[ -e "$t" ] || [ -L "$t" ] || continue
+		k=f
+		if [ -d "$t" ] && [ ! -L "$t" ]; then
+			k=d
+		elif [ ! -L "$t" ] && [ "$(stat -c %h "$t" 2>/dev/null)" != 1 ]; then
+			k=h
+		fi
+		if [ "$k" != f ]; then
+			own "$t" && continue
+		fi
+		printf '%s%s\n' "$k" "$t" || exit 1
+	done < "$d/drop.paths" > "$d/drop.now" || exit 1
+	while IFS= read -r t; do
+		case "$t" in d*) k=d ;; h*) k=h ;; *) k=f ;; esac
+		t="${t#?}"
+		linked "$t" && continue
+		if [ -d "$t" ] && [ ! -L "$t" ]; then
+			if [ "$k" != d ]; then
+				own "$t" && continue
+			fi
+			rmdir "$t" 2>/dev/null || continue
+		else
+			if [ "$k" != h ] || [ -L "$t" ]; then
+				own "$t" && continue
+			fi
+			rm -f "$t" || exit 1
+		fi
+		printf '%s\n' "${t%/*}" >> "$d/moved.dirs" || exit 1
+	done < "$d/drop.now"
+fi
+if [ -s "$d/take.paths" ]; then
+	while IFS= read -r p; do
+		[ -e "$v$p" ] || [ -L "$v$p" ] || { echo "did not come: $p" >&2; exit 1; }
+	done < "$d/take.paths"
+fi
+rm -rf "$v/.ksv" || exit 1
+{
+	tr '\n' '\0' < "$d/moved" |
+		xargs -0 -r sh -c 'find "$@" -exec stat -c "%Z %n" {} +' sh
+	sort -u "$d/moved.dirs" | tr '\n' '\0' | xargs -0 -r stat -c '%Z %n'
+	stat -c '%Z %n' "$v"
+} >> "$d/taken" 2>/dev/null
+rm -f "$d/take.patterns" "$d/take.paths" "$d/drop.paths" "$d/drop.now" "$d/moved" \
+	"$d/moved.dirs"

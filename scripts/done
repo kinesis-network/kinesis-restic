@@ -1,0 +1,15 @@
+#!/bin/sh
+# done: the save that began is the copy's saved state.
+#
+# Makes the `saving` stamp the `saved` stamp: the runtime manager has
+# answered the save, or the copy was as the current save has it. It fails
+# when no save began.
+#
+# A take-in's notes (`taken`) of before the stamp are dropped: a look counts
+# no change time below the stamp anyway.
+
+d="${KSV_STAMPS:-/run/ksv}"; mv -f "$d/saving" "$d/saved" || exit 1
+if [ -s "$d/taken" ]; then
+	awk -v s="$(cat "$d/saved")" '$1 + 0 >= s + 0' "$d/taken" > "$d/taken.kept" &&
+		mv -f "$d/taken.kept" "$d/taken"
+fi

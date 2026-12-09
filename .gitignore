@@ -1,0 +1,4 @@
+# What the build writes.
+*.tar
+*.tar.gz
+*.test

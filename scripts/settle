@@ -1,0 +1,11 @@
+#!/bin/sh
+# settle: waits until the second a save began in (`began`) is over.
+#
+# It runs after `begin`, before the save of a take-in reads the copy. A
+# change time is in whole seconds: after the wait, one above that second is a
+# change the save may not have read (the node's own, see `move`), and one in
+# it is a change the save has read. Without the wait, a write in that second,
+# after the save read the file, would be taken for no change.
+
+d="${KSV_STAMPS:-/run/ksv}"; began="$(cat "$d/began")" || exit 1
+while [ "$(date +%s)" -le "$began" ]; do sleep 0.1 2>/dev/null || sleep 1; done

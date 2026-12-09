@@ -1,0 +1,48 @@
+#!/bin/sh
+# look: has the copy changed?
+#
+# Prints "unsaved" when something in the copy changed since the `saved`
+# stamp, and "moving" when something changed since the last look; nothing
+# when neither. Then it notes the time of this look (`look`). With no
+# stamps (a new helper) the copy counts as changed.
+#
+# A file counts as changed by its change time (stat's %Z). That time moves
+# with every write, rename and chmod, and also when a tool sets an old date
+# on what it wrote (tar, rsync, a download that keeps the source's date).
+# busybox's find cannot compare change times; its stat prints them.
+#
+# The walk reads every file's change time. Once it can say both words it
+# reads no further; find still goes through the rest of the copy, without
+# the stats' output. A walk that reads nothing at all (no find, no stat, no
+# copy) fails: silence must not pass for "nothing changed".
+#
+# What a take-in moved into the copy has a new change time and is no change
+# of the app's. `move` noted those times (`taken`), and a path whose change
+# time is still the noted one does not count. The paths are read only while
+# there is such a note. The take-in's staging folder (.ksv) is not looked
+# into.
+
+d="${KSV_STAMPS:-/run/ksv}"; v="${KSV_VOLUME:-/volume}"
+mkdir -p "$d" || exit 1
+now="$(date +%s)" || exit 1
+fmt=%Z; [ -s "$d/taken" ] && fmt='%Z %n'
+nice -n 19 find "$v" -path "$v/.ksv" -prune -o -exec stat -c "$fmt" {} + \
+	2>/dev/null | awk \
+	-v s="$(cat "$d/saved" 2>/dev/null)" -v l="$(cat "$d/look" 2>/dev/null)" \
+	-v taken="$d/taken" '
+	BEGIN {
+		while ((getline line < taken) > 0) {
+			i = index(line, " ")
+			came[substr(line, i + 1)] = substr(line, 1, i - 1)
+		}
+	}
+	(i = index($0, " ")) && came[substr($0, i + 1)] == substr($0, 1, i - 1) { next }
+	$1 + 0 >= s + 0 { unsaved = 1 }
+	$1 + 0 >= l + 0 { moving = 1 }
+	unsaved && moving { exit }
+	END {
+		if (NR == 0) exit 1
+		if (unsaved) print "unsaved"
+		if (moving) print "moving"
+	}' || exit 1
+echo "$now" > "$d/look"
