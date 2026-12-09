@@ -25,10 +25,13 @@
 # (`taken`): a look does not take those for the app's changes. It removes
 # the staging folder and the lists.
 #
-# The app can write the staging folder too, and a name can have a line
-# break in it. So of its own lists only a line that is a path (it begins
-# with a slash) goes on to find and stat: nothing in a name is read as one
-# of their options, which can run a command.
+# The app can write the staging folder too. A link in that folder's place
+# fails the take-in: it would bring files from outside the copy. A name
+# with a line break stays in the staging folder: the node takes no such
+# file in, and in the lists below the name would read as more than one
+# path. Of those lists only a line that is a path (it begins with a slash)
+# goes on to find and stat: nothing in a name is read as one of their
+# options, which can run a command.
 
 d="${KSV_STAMPS:-/run/ksv}"; v="${KSV_VOLUME:-/volume}"
 s="$v/.ksv/in"
@@ -44,9 +47,12 @@ linked() {
 	return 1
 }
 : > "$d/moved"; : > "$d/moved.dirs"
+nl='
+'
 merge() {
 	for e in "$s$1"/* "$s$1"/.[!.]* "$s$1"/..?*; do
 		[ -e "$e" ] || [ -L "$e" ] || continue
+		case "${e##*/}" in *"$nl"*) continue ;; esac
 		t="$v$1/${e##*/}"
 		if [ -d "$e" ] && [ ! -L "$e" ] && [ -d "$t" ] && [ ! -L "$t" ]; then
 			merge "$1/${e##*/}" || return 1
@@ -67,6 +73,10 @@ merge() {
 		printf '%s\n' "$v$1" >> "$d/moved.dirs"
 	done
 }
+if [ -L "$v/.ksv" ] || [ -L "$s" ]; then
+	echo "the staging folder is a link" >&2
+	exit 1
+fi
 if [ -d "$s" ]; then merge "" || exit 1; fi
 if [ -s "$d/drop.paths" ]; then
 	while IFS= read -r p; do
