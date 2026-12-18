@@ -122,15 +122,19 @@ func (h *helper) stamp(name string) string {
 	return string(content)
 }
 
-// noted reports whether a take-in's notes have the path as it is now: its
-// change time, its inode number and its name.
+// noted reports whether a take-in's notes have the path as it is now, by
+// its change time and its inode number. The name in the note is not
+// compared: busybox's stat and GNU's print a name byte for byte, but the
+// stat of a machine that runs these tests with its own tools need not (the
+// one of uutils prints U+FFFD for a byte that is no UTF-8). `look` reads
+// its walk and the notes from the same stat, so it is right with either.
 func (h *helper) noted(name string) bool {
 	h.t.Helper()
 	info, err := os.Lstat(h.path(name))
 	must(h.t, err)
 	is := info.Sys().(*syscall.Stat_t)
-	note := fmt.Sprintf("%d %d %s//\n", is.Ctim.Sec, is.Ino, h.path(name))
-	return strings.Contains("\n"+h.stamp("taken"), "\n"+note)
+	note := fmt.Sprintf("\n%d %d /", is.Ctim.Sec, is.Ino)
+	return strings.Contains("\n"+h.stamp("taken"), note)
 }
 
 func must(t *testing.T, err error) {
