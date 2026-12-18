@@ -17,15 +17,17 @@
 # copy) fails: silence must not pass for "nothing changed".
 #
 # What a take-in moved into the copy has a new change time and is no change
-# of the app's. `move` noted those times (`taken`), and a path whose change
-# time is still the noted one does not count. The paths are read only while
-# there is such a note. The take-in's staging folder (.ksv) is not looked
+# of the app's. `move` noted those times, each with the file's inode number
+# (`taken`), and a file whose change time is still the noted one does not
+# count. The numbers are read only while there is such a note. No name is
+# read at all: a name can have a line break in it, and would then read as
+# more than one line. The take-in's staging folder (.ksv) is not looked
 # into.
 
 d="${KSV_STAMPS:-/run/ksv}"; v="${KSV_VOLUME:-/volume}"
 mkdir -p "$d" || exit 1
 now="$(date +%s)" || exit 1
-fmt=%Z; [ -s "$d/taken" ] && fmt='%Z %n'
+fmt=%Z; [ -s "$d/taken" ] && fmt='%Z %i'
 nice -n 19 find "$v" -path "$v/.ksv" -prune -o -exec stat -c "$fmt" {} + \
 	2>/dev/null | awk \
 	-v s="$(cat "$d/saved" 2>/dev/null)" -v l="$(cat "$d/look" 2>/dev/null)" \

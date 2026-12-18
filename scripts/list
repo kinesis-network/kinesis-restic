@@ -2,18 +2,25 @@
 # list: writes its input as one of a take-in's lists.
 #
 # KSV_LIST names the list: take.patterns (what restic's --include-file
-# reads), take.paths (the files that are to come) or drop.paths (the paths
-# the other nodes removed). One path a line, each from the copy's top
-# ("/a/b").
+# reads), take.paths (the files that are to come), take.extra (what came to
+# the staging folder and is not to come, when a pattern matches more than
+# its path) or drop.paths (the paths the other nodes removed). One path a
+# line, each from the copy's top ("/a/b"). A line break in a name is a NUL
+# byte in its line; take.patterns, which restic reads, has none.
 #
 # For take.patterns, the first list of a take-in, it clears what an earlier
 # take-in left: the staging folder and the other lists.
+#
+# It prints 2: the lists are read as said here. The scripts before this one
+# printed nothing, and read a line break in a name as the end of a path. An
+# agent sends such a name only to a helper that prints 2 or more.
 
 d="${KSV_STAMPS:-/run/ksv}"; v="${KSV_VOLUME:-/volume}"
 mkdir -p "$d" || exit 1
 if [ "$KSV_LIST" = take.patterns ]; then
 	rm -rf "$v/.ksv" || exit 1
-	rm -f "$d/take.paths" "$d/drop.paths" "$d/drop.now" "$d/moved" \
-		"$d/moved.dirs"
+	rm -f "$d/take.paths" "$d/take.extra" "$d/drop.paths" "$d/drop.now" \
+		"$d/moved" "$d/moved.dirs"
 fi
-cat > "$d/$KSV_LIST"
+cat > "$d/$KSV_LIST" || exit 1
+echo 2

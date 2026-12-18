@@ -9,8 +9,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -118,6 +120,17 @@ func (h *helper) stamp(name string) string {
 	content, err := os.ReadFile(filepath.Join(h.stamps, name))
 	must(h.t, err)
 	return string(content)
+}
+
+// noted reports whether a take-in's notes have the path, by its inode
+// number, with the change time it has now.
+func (h *helper) noted(name string) bool {
+	h.t.Helper()
+	info, err := os.Lstat(h.path(name))
+	must(h.t, err)
+	is := info.Sys().(*syscall.Stat_t)
+	note := fmt.Sprintf("%d %d\n", is.Ctim.Sec, is.Ino)
+	return strings.Contains("\n"+h.stamp("taken"), "\n"+note)
 }
 
 func must(t *testing.T, err error) {
@@ -230,26 +243,49 @@ func TestWatchScripts(t *testing.T) {
 // the staging folder, then `move`.
 func (h *helper) takeIn(take, drop []string, bring func(staging string)) error {
 	h.t.Helper()
-	lists := []struct {
-		name  string
-		lines []string
-	}{
-		{"take.patterns", take},
-		{"take.paths", take},
-		{"drop.paths", drop},
+	return h.takeInOnly(take, nil, drop, bring)
+}
+
+// list writes one of a take-in's lists as the agent does: one path a line,
+// and a NUL byte for a line break in a name.
+func (h *helper) list(name string, paths []string) {
+	h.t.Helper()
+	input := ""
+	for _, path := range paths {
+		input += strings.ReplaceAll(path, "\n", "\x00") + "\n"
 	}
-	for _, list := range lists {
-		input := ""
-		if len(list.lines) > 0 {
-			input = strings.Join(list.lines, "\n") + "\n"
-		}
-		_, err := h.run("list", input, "KSV_LIST="+list.name)
-		must(h.t, err)
-		equal(h.t, h.stamp(list.name), input, "the list "+list.name)
-	}
+	said, err := h.run("list", input, "KSV_LIST="+name)
+	must(h.t, err)
+	equal(h.t, said, "2\n", "what list says of how it reads a list")
+	equal(h.t, h.stamp(name), input, "the list "+name)
+}
+
+// takeInOnly is a take-in for which restic was asked by patterns that other
+// names match too: the agent reads what came to the staging folder
+// (`staged`), and names all of it that is not in `only` as not to come
+// (take.extra). With no `only` it does neither.
+func (h *helper) takeInOnly(
+	take, only, drop []string,
+	bring func(staging string),
+) error {
+	h.t.Helper()
+	h.list("take.patterns", nil)
+	h.list("take.paths", take)
+	h.list("drop.paths", drop)
 	staging := h.path(".ksv/in")
 	must(h.t, os.MkdirAll(staging, 0700))
 	bring(staging)
+	if only != nil {
+		var extra []string
+		for line := range strings.Lines(h.ok("staged")) {
+			path := strings.ReplaceAll(strings.TrimSuffix(line, "\n"), "\x00", "\n")
+			path = strings.TrimPrefix(path, ".")
+			if !slices.Contains(only, path) {
+				extra = append(extra, path)
+			}
+		}
+		h.list("take.extra", extra)
+	}
 	_, err := h.run("move", "")
 	return err
 }
@@ -347,15 +383,16 @@ func TestTakeInScripts(t *testing.T) {
 	// Nothing of the take-in is left but its notes: the change time of
 	// what it moved, and of the folders it moved into.
 	check(t, !h.exists(".ksv"), "the staging folder is still there")
-	lists := []string{"take.patterns", "take.paths", "drop.paths", "drop.now", "moved", "moved.dirs"}
+	lists := []string{
+		"take.patterns", "take.paths", "take.extra", "drop.paths",
+		"drop.now", "moved", "moved.dirs",
+	}
 	for _, name := range lists {
 		_, err := os.Stat(filepath.Join(h.stamps, name))
 		check(t, errors.Is(err, os.ErrNotExist), "a list is left: "+name)
 	}
-	notes := h.stamp("taken")
 	for _, name := range []string{"keep.txt", "new/sub/f", "dir", ""} {
-		noted := strings.Contains(notes, " "+filepath.Join(h.volume, name)+"\n")
-		check(t, noted, "no note of "+filepath.Join(h.volume, name))
+		check(t, h.noted(name), "no note of "+filepath.Join(h.volume, name))
 	}
 
 	// A file that was to come and is not there fails the take-in.
@@ -369,9 +406,65 @@ func TestTakeInScripts(t *testing.T) {
 	check(t, err != nil, "settle waited for a save that did not begin")
 }
 
+// A name can have a line break in it, or bytes that are no UTF-8. Such a
+// file comes, goes and is noted as any other. restic brings what only looks
+// like a name with a line break to the staging folder too: that is removed
+// there, and what the copy has of that name stays as it is.
+func TestTakeInOfANameWithAnyByte(t *testing.T) {
+	h := newHelper(t)
+	broken, latin, inner, ends := "line\nbreak", "caf\xe9", "d\nx/in\n\xff", "cr\rlf\r"
+	h.write(broken, "old")
+	h.write("sub/odd-name", "mine")
+	h.write("line-break", "mine")
+	// Each is the first line of a name the other node removed.
+	h.write("gone", "mine")
+	h.write("gone\nfile", "old")
+	h.write("away\xfe", "old")
+	aSecond()
+	h.look()
+	h.ok("begin", "KSV_MARGIN=0")
+	h.ok("settle")
+
+	take := []string{
+		"/" + broken, "/" + latin, "/d\nx", "/" + inner, "/" + ends, "/sub/odd\nname",
+	}
+	keep := append([]string{"/sub"}, take...)
+	drop := []string{"/gone\nfile", "/away\xfe"}
+	must(t, h.takeInOnly(take, keep, drop, func(staging string) {
+		for _, path := range take {
+			if path != "/d\nx" {
+				stage(t, staging, path, "theirs")
+			}
+		}
+		stage(t, staging, "line-break", "theirs")
+		stage(t, staging, "d-x/in-\xff", "theirs")
+		stage(t, staging, "sub/odd-name", "theirs")
+	}))
+	for _, name := range []string{broken, latin, inner, ends, "sub/odd\nname"} {
+		equal(t, h.read(name), "theirs", fmt.Sprintf("the file %q", name))
+		check(t, h.noted(name), fmt.Sprintf("no note of %q", name))
+	}
+	equal(t, h.read("line-break"), "mine", "a file whose name looks like one that came")
+	equal(t, h.read("sub/odd-name"), "mine", "a file whose name looks like one that came")
+	check(t, !h.exists("d-x"), "a folder whose name looks like one that came is there")
+	check(t, !h.exists("gone\nfile") && !h.exists("away\xfe"), "a removed file is still there")
+	equal(t, h.read("gone"), "mine", "the file named as the first line of a removed name")
+
+	// What came is no change of the app's, and a change after that is one.
+	h.ok("done")
+	check(t, !strings.Contains(h.look(), "unsaved"), "a take-in looks like a change of the app's")
+	aSecond()
+	h.write(inner, "the app's")
+	check(t, strings.Contains(h.look(), "unsaved"), "a change of a file that came is not seen")
+
+	err := h.takeIn([]string{"/not\nthere"}, nil, func(string) {})
+	check(t, err != nil && strings.Contains(err.Error(), "did not come: /not\nthere"),
+		fmt.Sprintf("a file that did not come: %v", err))
+}
+
 // The app can write the staging folder too. A name with line breaks in it
-// that reads as options of find is not run, and one that reads as a path
-// of its own is not noted.
+// that reads as options of find is a name and no more: the file comes as
+// any other, and nothing is run.
 func TestMoveRunsNothingANameSays(t *testing.T) {
 	h := newHelper(t)
 	h.write("x", "old")
@@ -387,7 +480,8 @@ func TestMoveRunsNothingANameSays(t *testing.T) {
 	}))
 	_, err := os.Stat(ran)
 	check(t, os.IsNotExist(err), "move ran what a file's name said")
-	check(t, !strings.Contains(h.stamp("taken"), " /tmp\n"), "move noted a path a name said")
+	check(t, h.exists(name) && h.exists("d\n/tmp"), "a file with line breaks in its name")
+	check(t, h.noted(name) && h.noted("d\n/tmp"), "no note of such a file")
 }
 
 // A link in the staging folder's place would bring files from outside the
@@ -431,7 +525,7 @@ func TestATakeInIsNoChangeOfTheApps(t *testing.T) {
 	check(t, !strings.Contains(h.look(), "unsaved"), "a take-in looks like a change of the app's")
 	notes := h.stamp("taken")
 	check(t, !strings.Contains(notes, "long-ago"), "a note outlives the save that passed it")
-	check(t, strings.Contains(notes, " "+h.path("sub/b.txt")+"\n"), "the take-in's note is gone")
+	check(t, h.noted("sub/b.txt"), "the take-in's note is gone")
 
 	// The notes are what keeps the look quiet: without them the files that
 	// came count.

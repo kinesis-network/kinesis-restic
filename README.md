@@ -19,7 +19,7 @@ things more:
 - To have the copy on the node's disk before it reports a save (`flush`).
 - To take another node's save into a copy that an app is writing: only the
   files the other nodes changed, each one whole, and not over what this
-  node changed (`settle`, `list`, `move`).
+  node changed (`settle`, `list`, `staged`, `move`).
 
 The agent runs as a user that cannot read a volume's files. Whatever
 touches the files runs in this container.
@@ -50,7 +50,7 @@ to the agent too.
 | `KSV_VOLUME` | all but `begin`, `done`, `since`, `settle` | The copy. Default `/volume`. Tests set it. |
 | `KSV_STAMPS` | all but `flush` | The stamps' folder. Default `/run/ksv`. Tests set it. |
 | `KSV_MARGIN` | `begin` | How many seconds early a save notes its start. Default 2. |
-| `KSV_LIST` | `list` | The list to write: `take.patterns`, `take.paths` or `drop.paths`. |
+| `KSV_LIST` | `list` | The list to write: `take.patterns`, `take.paths`, `take.extra` or `drop.paths`. |
 
 **Scripts**
 
@@ -65,7 +65,8 @@ it did not. What it has to say about a failure is on its error output.
 | `since` | | the `saved` stamp, in seconds | there is no `saved` stamp |
 | `flush` | | | the sync failed |
 | `settle` | | | no save began |
-| `list` | the list, one path a line | | the list cannot be written |
+| `list` | the list, one path a line | `2`: how it reads a list (below) | the list cannot be written |
+| `staged` | | what the staging folder has, one path a line, each from that folder's top after a dot (`./a/b`) | the staging folder is a link; the walk failed |
 | `move` | | | no save began; a file that was to come is not there (`did not come: <path>`); a move or a removal failed |
 
 The comment at the top of each script says what it does and why.
@@ -78,9 +79,10 @@ The comment at the top of each script says what it does and why.
 | `began` | `begin` | The second that save began in. |
 | `saved` | `done` | Up to when the copy's changes are saved: `saving`, moved. |
 | `look` | `look` | When the node last looked. |
-| `taken` | `move`, `done` | The change time and path of what a take-in put in place, one a line. `look` does not count a path whose change time is still the noted one. `done` drops the notes below the `saved` stamp. |
-| `take.patterns`, `take.paths`, `drop.paths` | `list` | A take-in's lists. `move` removes them. |
-| `drop.now`, `moved`, `moved.dirs` | `move` | Its own working lists, removed when it ends well. |
+| `taken` | `move`, `done` | The change time and inode number of what a take-in put in place, one a line. No name is in it. `look` does not count a file whose change time is still the noted one. `done` drops the notes below the `saved` stamp. |
+| `take.patterns`, `take.paths`, `take.extra`, `drop.paths` | `list` | A take-in's lists. `move` removes them. |
+| `drop.now`, `moved`, `moved.dirs` | `move` | Its own working lists, each path with a NUL byte at its end, removed when it ends well. |
+| `staged` | `staged` | Its own working list, removed when it ends well. |
 
 **The order of a take-in**
 
@@ -90,15 +92,34 @@ The comment at the top of each script says what it does and why.
 3. `list` three times: `take.patterns` first (it clears what an earlier
    take-in left), then `take.paths` and `drop.paths`.
 4. restic restores the files of `take.patterns` into `/volume/.ksv/in`.
-5. `move`, then `flush`.
-6. `done`, when the node had no changes of its own.
+5. When a pattern matches more than its path (a name with a line break):
+   `staged`, then `list` with `take.extra`, what came and is not to come.
+6. `move`, then `flush`.
+7. `done`, when the node had no changes of its own.
 
 **Paths in the lists**
 
 - A path is from the copy's top and begins with a slash: `/models/a.bin`.
-- One path a line, each line with its line break at the end. A name with a
-  line break cannot be in a list; the agent refuses such a take-in.
+- One path a line, each line with its line break at the end.
+- A name can have any byte but a slash and a NUL byte. A line break in a
+  name is a NUL byte in its line: `/a<NUL>b` is the file `a`, line
+  break, `b`. Every other byte is written as it is, also one that is no
+  UTF-8. `take.patterns` is read by restic and has no NUL byte: the agent
+  writes `?` for a line break there, which other names match too, and
+  names what came by that and is not to come (`take.extra`).
 - In `drop.paths` a folder comes after what is in it.
+
+**Agents and images of different ages**
+
+The runtime manager names one image to every node, whatever its agent.
+
+- The scripts read every list that an agent could write to the images
+  before: one path a line, with no NUL byte. For such an agent nothing
+  changes.
+- `list` prints `2`. The images before printed nothing, and their `move`
+  read a line break in a name as the end of a path. An agent sends a name
+  with a line break, or one that is no UTF-8, only to a helper that prints
+  2 or more, and refuses the take-in for any other.
 
 ## Tests
 
@@ -182,9 +203,11 @@ docker tag <id> kinesis-restic:dev
 
 - A change time is in whole seconds. When the app changes a file in the
   same second in which a take-in put that file in place, the file keeps
-  the noted change time and `look` does not count the change. The next
-  save of the copy still has it: restic reads the files themselves. The
-  node saves a copy at least once an hour, whatever the looks say.
+  the noted change time and `look` does not count the change. The same
+  holds for a file the app makes in that second which gets the inode
+  number of one that came and that the app removed. The next save of the
+  copy still has it: restic reads the files themselves. The node saves a
+  copy at least once an hour, whatever the looks say.
 - A folder the other nodes removed stays, empty, when the app on this node
   changed what is in it (added, removed or renamed something) after its
   own save began: the folder is then this node's own change, and is in
