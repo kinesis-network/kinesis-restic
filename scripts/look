@@ -18,24 +18,47 @@
 #
 # What a take-in moved into the copy has a new change time and is no change
 # of the app's. `move` noted what stat says of each such path: its change
-# time, its inode number and its name (`taken`). A path of which stat still
-# says the same does not count. The numbers and names are read only while
-# there is such a note. A name with a line break in it is more than one
-# line, here and in the notes: each of its lines is one that was noted.
+# time, its inode number and the path (`taken`). A path of which stat still
+# says the same does not count. The numbers and paths are read only while
+# there is such a note.
+#
+# A name can have a line break in it, and what stat says of it is then more
+# than one line. So stat ends each path with two slashes, which no path
+# has: a line that does not end with them is not the last of its path. No
+# line of a name is read as a change time, and no part of a path passes
+# for another path. In the notes, a line that does not begin as stat's
+# where a note begins (two numbers and a path) is no note.
+#
 # The take-in's staging folder (.ksv) is not looked into.
 
 d="${KSV_STAMPS:-/run/ksv}"; v="${KSV_VOLUME:-/volume}"
 mkdir -p "$d" || exit 1
 now="$(date +%s)" || exit 1
-fmt=%Z; [ -s "$d/taken" ] && fmt='%Z %i %n'
+fmt=%Z; named=0
+if [ -s "$d/taken" ]; then fmt='%Z %i %n//'; named=1; fi
 nice -n 19 find "$v" -path "$v/.ksv" -prune -o -exec stat -c "$fmt" {} + \
 	2>/dev/null | awk \
 	-v s="$(cat "$d/saved" 2>/dev/null)" -v l="$(cat "$d/look" 2>/dev/null)" \
-	-v taken="$d/taken" '
-	BEGIN { while ((getline line < taken) > 0) came[line] = 1 }
-	$0 in came { next }
-	$1 + 0 >= s + 0 { unsaved = 1 }
-	$1 + 0 >= l + 0 { moving = 1 }
+	-v taken="$d/taken" -v named="$named" '
+	function ends(line) { return substr(line, length(line) - 1) == "//" }
+	function begins(line) { return split(line, f, " ") >= 3 && substr(f[3], 1, 1) == "/" }
+	BEGIN {
+		while (named && (getline line < taken) > 0) {
+			if (note == "" && !begins(line)) continue
+			note = note line
+			if (ends(line)) { came[note] = 1; note = "" } else note = note "\n"
+		}
+	}
+	named {
+		if (path == "") t = $1
+		path = path $0
+		if (!ends($0)) { path = path "\n"; next }
+		whole = path; path = ""
+		if (whole in came) next
+	}
+	!named { t = $1 }
+	t + 0 >= s + 0 { unsaved = 1 }
+	t + 0 >= l + 0 { moving = 1 }
 	unsaved && moving { exit }
 	END {
 		if (NR == 0) exit 1

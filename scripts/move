@@ -35,8 +35,9 @@
 #
 # Then it checks that every file that was to come is there (take.paths), and
 # notes what stat says of what it moved and of the folders it moved into:
-# change time, inode number and name (`taken`). A look does not take those
-# for the app's changes. It removes the staging folder and the lists.
+# change time, inode number and path, and two slashes where the path ends
+# (`taken`, `look`). A look does not take those for the app's changes. It
+# removes the staging folder and the lists.
 #
 # The app can write the staging folder too. A link in that folder's place
 # fails the take-in: it would bring files from outside the copy.
@@ -156,9 +157,9 @@ fi
 if [ -s "$d/take.paths" ]; then each came "$d/take.paths" || exit 1; fi
 rm -rf "$v/.ksv" || exit 1
 {
-	xargs -0 -r sh -c 'find "$@" -exec stat -c "%Z %i %n" {} +' sh < "$d/moved"
-	sort -z -u "$d/moved.dirs" | xargs -0 -r stat -c '%Z %i %n'
-	stat -c '%Z %i %n' "$v"
+	xargs -0 -r sh -c 'find "$@" -exec stat -c "%Z %i %n//" {} +' sh < "$d/moved"
+	sort -z -u "$d/moved.dirs" | xargs -0 -r stat -c '%Z %i %n//'
+	stat -c '%Z %i %n//' "$v"
 } >> "$d/taken" 2>/dev/null
 rm -f "$d/take.patterns" "$d/take.paths" "$d/take.extra" "$d/drop.paths" \
 	"$d/drop.now" "$d/moved" "$d/moved.dirs"

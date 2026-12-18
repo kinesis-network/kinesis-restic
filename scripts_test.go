@@ -129,7 +129,7 @@ func (h *helper) noted(name string) bool {
 	info, err := os.Lstat(h.path(name))
 	must(h.t, err)
 	is := info.Sys().(*syscall.Stat_t)
-	note := fmt.Sprintf("%d %d %s\n", is.Ctim.Sec, is.Ino, h.path(name))
+	note := fmt.Sprintf("%d %d %s//\n", is.Ctim.Sec, is.Ino, h.path(name))
 	return strings.Contains("\n"+h.stamp("taken"), "\n"+note)
 }
 
@@ -415,6 +415,10 @@ func TestTakeInScripts(t *testing.T) {
 func TestTakeInOfANameWithAnyByte(t *testing.T) {
 	h := newHelper(t)
 	broken, latin, inner, ends := "line\nbreak", "caf\xe9", "d\nx/in\n\xff", "cr\rlf\r"
+	// Names whose second line begins as a time far ahead: one that stays,
+	// one that comes.
+	ahead, asNote := "a\n9999999999 z", "b\n9999999999 5 x"
+	h.write(ahead, "old")
 	h.write(broken, "old")
 	h.write("sub/odd-name", "mine")
 	h.write("line-break", "mine")
@@ -429,6 +433,7 @@ func TestTakeInOfANameWithAnyByte(t *testing.T) {
 
 	take := []string{
 		"/" + broken, "/" + latin, "/d\nx", "/" + inner, "/" + ends, "/sub/odd\nname",
+		"/" + asNote,
 	}
 	keep := append([]string{"/sub"}, take...)
 	drop := []string{"/gone\nfile", "/away\xfe"}
@@ -442,7 +447,7 @@ func TestTakeInOfANameWithAnyByte(t *testing.T) {
 		stage(t, staging, "d-x/in-\xff", "theirs")
 		stage(t, staging, "sub/odd-name", "theirs")
 	}))
-	for _, name := range []string{broken, latin, inner, ends, "sub/odd\nname"} {
+	for _, name := range []string{broken, latin, inner, ends, "sub/odd\nname", asNote} {
 		equal(t, h.read(name), "theirs", fmt.Sprintf("the file %q", name))
 		check(t, h.noted(name), fmt.Sprintf("no note of %q", name))
 	}
@@ -452,12 +457,22 @@ func TestTakeInOfANameWithAnyByte(t *testing.T) {
 	check(t, !h.exists("gone\nfile") && !h.exists("away\xfe"), "a removed file is still there")
 	equal(t, h.read("gone"), "mine", "the file named as the first line of a removed name")
 
-	// What came is no change of the app's, and a change after that is one.
+	// What came is no change of the app's, and no line of a name is a time.
+	// A file that came and has another name now is a change, also within
+	// the second it came in; so is one the app writes.
 	h.ok("done")
-	check(t, !strings.Contains(h.look(), "unsaved"), "a take-in looks like a change of the app's")
+	equal(t, h.look(), "", "what a look says after a take-in")
+	must(t, os.Rename(h.path(latin), h.path("renamed")))
+	check(t, strings.Contains(h.look(), "unsaved"), "another name for a file that came is not seen")
+	must(t, os.Rename(h.path("renamed"), h.path(latin)))
 	aSecond()
 	h.write(inner, "the app's")
 	check(t, strings.Contains(h.look(), "unsaved"), "a change of a file that came is not seen")
+	// The save that passes the notes ends them all.
+	aSecond()
+	h.ok("begin", "KSV_MARGIN=0")
+	h.ok("done")
+	equal(t, h.stamp("taken"), "", "the notes after a later save")
 
 	err := h.takeIn([]string{"/not\nthere"}, nil, func(string) {})
 	check(t, err != nil && strings.Contains(err.Error(), "did not come: /not\nthere"),
@@ -513,8 +528,9 @@ func TestATakeInIsNoChangeOfTheApps(t *testing.T) {
 	h.look()
 	h.ok("begin", "KSV_MARGIN=0")
 	h.ok("settle")
-	// A note of an earlier take-in, from long before this save.
-	old := "1000 " + h.path("long-ago") + "\n"
+	// A note of an earlier take-in, from long before this save, and a line
+	// that is no note.
+	old := "1000 7 " + h.path("long-ago") + "//\n" + "1000 " + h.path("long-ago") + "\n"
 	must(t, os.WriteFile(filepath.Join(h.stamps, "taken"), []byte(old), 0600))
 	must(t, h.takeIn([]string{"/sub/b.txt", "/new/c.txt"}, []string{"/a.txt"},
 		func(staging string) {

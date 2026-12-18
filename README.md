@@ -79,7 +79,7 @@ The comment at the top of each script says what it does and why.
 | `began` | `begin` | The second that save began in. |
 | `saved` | `done` | Up to when the copy's changes are saved: `saving`, moved. |
 | `look` | `look` | When the node last looked. |
-| `taken` | `move`, `done` | What stat says of each path a take-in put in place, one a line: change time, inode number, path. `look` does not count a path of which stat still says the same. `done` drops the notes below the `saved` stamp. |
+| `taken` | `move`, `done` | What stat says of each path a take-in put in place: change time, inode number, path, and two slashes where the path ends (a path with a line break in a name is more than one line). `look` does not count a path of which stat still says the same. `done` drops the notes below the `saved` stamp. |
 | `take.patterns`, `take.paths`, `take.extra`, `drop.paths` | `list` | A take-in's lists. `move` removes them. |
 | `drop.now`, `moved`, `moved.dirs` | `move` | Its own working lists, each path with a NUL byte at its end, removed when it ends well. |
 | `staged` | `staged` | Its own working list, removed when it ends well. |
