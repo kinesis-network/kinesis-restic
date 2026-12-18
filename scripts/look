@@ -17,28 +17,23 @@
 # copy) fails: silence must not pass for "nothing changed".
 #
 # What a take-in moved into the copy has a new change time and is no change
-# of the app's. `move` noted those times, each with the file's inode number
-# (`taken`), and a file whose change time is still the noted one does not
-# count. The numbers are read only while there is such a note. No name is
-# read at all: a name can have a line break in it, and would then read as
-# more than one line. The take-in's staging folder (.ksv) is not looked
-# into.
+# of the app's. `move` noted what stat says of each such path: its change
+# time, its inode number and its name (`taken`). A path of which stat still
+# says the same does not count. The numbers and names are read only while
+# there is such a note. A name with a line break in it is more than one
+# line, here and in the notes: each of its lines is one that was noted.
+# The take-in's staging folder (.ksv) is not looked into.
 
 d="${KSV_STAMPS:-/run/ksv}"; v="${KSV_VOLUME:-/volume}"
 mkdir -p "$d" || exit 1
 now="$(date +%s)" || exit 1
-fmt=%Z; [ -s "$d/taken" ] && fmt='%Z %i'
+fmt=%Z; [ -s "$d/taken" ] && fmt='%Z %i %n'
 nice -n 19 find "$v" -path "$v/.ksv" -prune -o -exec stat -c "$fmt" {} + \
 	2>/dev/null | awk \
 	-v s="$(cat "$d/saved" 2>/dev/null)" -v l="$(cat "$d/look" 2>/dev/null)" \
 	-v taken="$d/taken" '
-	BEGIN {
-		while ((getline line < taken) > 0) {
-			i = index(line, " ")
-			came[substr(line, i + 1)] = substr(line, 1, i - 1)
-		}
-	}
-	(i = index($0, " ")) && came[substr($0, i + 1)] == substr($0, 1, i - 1) { next }
+	BEGIN { while ((getline line < taken) > 0) came[line] = 1 }
+	$0 in came { next }
 	$1 + 0 >= s + 0 { unsaved = 1 }
 	$1 + 0 >= l + 0 { moving = 1 }
 	unsaved && moving { exit }

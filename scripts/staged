@@ -3,7 +3,8 @@
 #
 # One path a line, each from the staging folder's top, after a dot
 # ("./a/b"). A line break in a name is a NUL byte in its line, as in the
-# agent's lists (`list`). Nothing when there is no staging folder.
+# agent's lists (`list`). The last line is a dot alone, which is no path
+# here: an agent that does not get it has not read all there is.
 #
 # restic is asked for a name with a line break by a pattern that other names
 # match too, and brings those as well. The agent reads this list, and names
@@ -17,9 +18,11 @@ if [ -L "$v/.ksv" ] || [ -L "$s" ]; then
 	echo "the staging folder is a link" >&2
 	exit 1
 fi
-[ -d "$s" ] || exit 0
-mkdir -p "$d" || exit 1
-# In a file first: a walk that fails must not pass for all there is.
-cd "$s" && find . -mindepth 1 -print0 > "$d/staged" || exit 1
-tr '\n\0' '\0\n' < "$d/staged" || exit 1
-rm -f "$d/staged"
+if [ -d "$s" ]; then
+	mkdir -p "$d" || exit 1
+	# In a file first: a walk that fails must not pass for all there is.
+	cd "$s" && find . -mindepth 1 -print0 > "$d/staged" || exit 1
+	tr '\n\0' '\0\n' < "$d/staged" || exit 1
+	rm -f "$d/staged"
+fi
+echo .

@@ -18,7 +18,8 @@
 # through a list gets its paths as arguments, from xargs -0 (`each`): a path
 # is whole whatever its name has, and no part of a name is read as a path of
 # its own or as an option of find or stat, which can run a command. Every
-# path here begins with the copy's folder.
+# path here begins with the copy's folder. A step that fails ends with 255:
+# xargs then starts it for no further paths.
 #
 # restic is asked for a name with a line break by a pattern that other names
 # match too. The agent then reads what came to the staging folder (`staged`)
@@ -33,9 +34,9 @@
 # no longer what was asked about is asked about again.
 #
 # Then it checks that every file that was to come is there (take.paths), and
-# notes the change time of what it moved and of the folders it moved into,
-# each with its inode number (`taken`): a look does not take those for the
-# app's changes. It removes the staging folder and the lists.
+# notes what stat says of what it moved and of the folders it moved into:
+# change time, inode number and name (`taken`). A look does not take those
+# for the app's changes. It removes the staging folder and the lists.
 #
 # The app can write the staging folder too. A link in that folder's place
 # fails the take-in: it would bring files from outside the copy.
@@ -70,7 +71,7 @@ unstage)
 	for p; do
 		case "$p" in /*) ;; *) continue ;; esac
 		linked "$s$p" && continue
-		rm -rf "$s$p" || exit 1
+		rm -rf "$s$p" || exit 255
 	done
 	exit 0 ;;
 ask)
@@ -87,7 +88,7 @@ ask)
 		if [ "$k" != f ]; then
 			own "$t" && continue
 		fi
-		printf '%s%s\0' "$k" "$t" || exit 1
+		printf '%s%s\0' "$k" "$t" || exit 255
 	done
 	exit 0 ;;
 drop)
@@ -104,14 +105,14 @@ drop)
 			if [ "$k" != h ] || [ -L "$t" ]; then
 				own "$t" && continue
 			fi
-			rm -f "$t" || exit 1
+			rm -f "$t" || exit 255
 		fi
-		printf '%s\0' "${t%/*}" >> "$d/moved.dirs" || exit 1
+		printf '%s\0' "${t%/*}" >> "$d/moved.dirs" || exit 255
 	done
 	exit 0 ;;
 came)
 	for p; do
-		[ -e "$v$p" ] || [ -L "$v$p" ] || { echo "did not come: $p" >&2; exit 1; }
+		[ -e "$v$p" ] || [ -L "$v$p" ] || { echo "did not come: $p" >&2; exit 255; }
 	done
 	exit 0 ;;
 esac
@@ -155,9 +156,9 @@ fi
 if [ -s "$d/take.paths" ]; then each came "$d/take.paths" || exit 1; fi
 rm -rf "$v/.ksv" || exit 1
 {
-	xargs -0 -r sh -c 'find "$@" -exec stat -c "%Z %i" {} +' sh < "$d/moved"
-	sort -z -u "$d/moved.dirs" | xargs -0 -r stat -c '%Z %i'
-	stat -c '%Z %i' "$v"
+	xargs -0 -r sh -c 'find "$@" -exec stat -c "%Z %i %n" {} +' sh < "$d/moved"
+	sort -z -u "$d/moved.dirs" | xargs -0 -r stat -c '%Z %i %n'
+	stat -c '%Z %i %n' "$v"
 } >> "$d/taken" 2>/dev/null
 rm -f "$d/take.patterns" "$d/take.paths" "$d/take.extra" "$d/drop.paths" \
 	"$d/drop.now" "$d/moved" "$d/moved.dirs"

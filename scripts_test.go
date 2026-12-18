@@ -122,14 +122,14 @@ func (h *helper) stamp(name string) string {
 	return string(content)
 }
 
-// noted reports whether a take-in's notes have the path, by its inode
-// number, with the change time it has now.
+// noted reports whether a take-in's notes have the path as it is now: its
+// change time, its inode number and its name.
 func (h *helper) noted(name string) bool {
 	h.t.Helper()
 	info, err := os.Lstat(h.path(name))
 	must(h.t, err)
 	is := info.Sys().(*syscall.Stat_t)
-	note := fmt.Sprintf("%d %d\n", is.Ctim.Sec, is.Ino)
+	note := fmt.Sprintf("%d %d %s\n", is.Ctim.Sec, is.Ino, h.path(name))
 	return strings.Contains("\n"+h.stamp("taken"), "\n"+note)
 }
 
@@ -277,9 +277,11 @@ func (h *helper) takeInOnly(
 	bring(staging)
 	if only != nil {
 		var extra []string
-		for line := range strings.Lines(h.ok("staged")) {
-			path := strings.ReplaceAll(strings.TrimSuffix(line, "\n"), "\x00", "\n")
-			path = strings.TrimPrefix(path, ".")
+		said := h.ok("staged")
+		lines, end, ended := strings.Cut(said, "\n.\n")
+		check(h.t, ended && end == "", "staged did not end its list with a dot alone")
+		for line := range strings.SplitSeq(lines, "\n") {
+			path := strings.TrimPrefix(strings.ReplaceAll(line, "\x00", "\n"), ".")
 			if !slices.Contains(only, path) {
 				extra = append(extra, path)
 			}

@@ -23,4 +23,7 @@ if [ "$KSV_LIST" = take.patterns ]; then
 		"$d/moved" "$d/moved.dirs"
 fi
 cat > "$d/$KSV_LIST" || exit 1
-echo 2
+# The list is written: an agent that does not read the answer is no failure.
+trap '' PIPE
+echo 2 2>/dev/null
+exit 0

@@ -66,7 +66,7 @@ it did not. What it has to say about a failure is on its error output.
 | `flush` | | | the sync failed |
 | `settle` | | | no save began |
 | `list` | the list, one path a line | `2`: how it reads a list (below) | the list cannot be written |
-| `staged` | | what the staging folder has, one path a line, each from that folder's top after a dot (`./a/b`) | the staging folder is a link; the walk failed |
+| `staged` | | what the staging folder has, one path a line, each from that folder's top after a dot (`./a/b`), a NUL byte for a line break in a name as in the lists; then a last line that is a dot alone | the staging folder is a link; the walk failed |
 | `move` | | | no save began; a file that was to come is not there (`did not come: <path>`); a move or a removal failed |
 
 The comment at the top of each script says what it does and why.
@@ -79,7 +79,7 @@ The comment at the top of each script says what it does and why.
 | `began` | `begin` | The second that save began in. |
 | `saved` | `done` | Up to when the copy's changes are saved: `saving`, moved. |
 | `look` | `look` | When the node last looked. |
-| `taken` | `move`, `done` | The change time and inode number of what a take-in put in place, one a line. No name is in it. `look` does not count a file whose change time is still the noted one. `done` drops the notes below the `saved` stamp. |
+| `taken` | `move`, `done` | What stat says of each path a take-in put in place, one a line: change time, inode number, path. `look` does not count a path of which stat still says the same. `done` drops the notes below the `saved` stamp. |
 | `take.patterns`, `take.paths`, `take.extra`, `drop.paths` | `list` | A take-in's lists. `move` removes them. |
 | `drop.now`, `moved`, `moved.dirs` | `move` | Its own working lists, each path with a NUL byte at its end, removed when it ends well. |
 | `staged` | `staged` | Its own working list, removed when it ends well. |
@@ -106,7 +106,9 @@ The comment at the top of each script says what it does and why.
   break, `b`. Every other byte is written as it is, also one that is no
   UTF-8. `take.patterns` is read by restic and has no NUL byte: the agent
   writes `?` for a line break there, which other names match too, and
-  names what came by that and is not to come (`take.extra`).
+  names what came by that and is not to come (`take.extra`). `move`
+  removes a folder on `take.extra` with all that is in it, so the agent
+  never names a folder that a path to come is in.
 - In `drop.paths` a folder comes after what is in it.
 
 **Agents and images of different ages**
@@ -118,8 +120,9 @@ The runtime manager names one image to every node, whatever its agent.
   changes.
 - `list` prints `2`. The images before printed nothing, and their `move`
   read a line break in a name as the end of a path. An agent sends a name
-  with a line break, or one that is no UTF-8, only to a helper that prints
-  2 or more, and refuses the take-in for any other.
+  with a line break or a carriage return only to a helper that prints 2 or
+  more, and refuses the take-in for any other. A name with bytes that are
+  no UTF-8 needs no such care: every image takes those as they are.
 
 ## Tests
 
@@ -203,15 +206,18 @@ docker tag <id> kinesis-restic:dev
 
 - A change time is in whole seconds. When the app changes a file in the
   same second in which a take-in put that file in place, the file keeps
-  the noted change time and `look` does not count the change. The same
-  holds for a file the app makes in that second which gets the inode
-  number of one that came and that the app removed. The next save of the
-  copy still has it: restic reads the files themselves. The node saves a
-  copy at least once an hour, whatever the looks say.
+  the noted change time and `look` does not count the change. The next
+  save of the copy still has it: restic reads the files themselves. The
+  node saves a copy at least once an hour, whatever the looks say.
 - A folder the other nodes removed stays, empty, when the app on this node
   changed what is in it (added, removed or renamed something) after its
   own save began: the folder is then this node's own change, and is in
   its next save.
+- The app can write the staging folder. `move` asks whether a path is
+  behind a link just before it removes it (what is not to come, and what
+  the other nodes removed). An app that puts a link in a folder's place in
+  that moment has the removal go where the link points: into its own copy,
+  or the helper's own notes.
 - A file with more than one name (a hard link) is judged with the folders,
   before the first path goes: the removal of one name moves the change
   time of the others. When the app changes such a file in the seconds a
