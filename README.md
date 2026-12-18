@@ -67,7 +67,7 @@ it did not. What it has to say about a failure is on its error output.
 | `settle` | | | no save began |
 | `list` | the list, one path a line | `2`: how it reads a list (below) | the list cannot be written |
 | `staged` | | what the staging folder has, one path a line, each from that folder's top after a dot (`./a/b`), a NUL byte for a line break in a name as in the lists; then a last line that is a dot alone | the staging folder is a link; the walk failed |
-| `move` | | | no save began; a file that was to come is not there (`did not come: <path>`); a move or a removal failed |
+| `move` | | | no save began; a file that was to come is not in the staging folder (`did not come: <path>`, before anything moves); a move or a removal failed |
 
 The comment at the top of each script says what it does and why.
 
@@ -108,7 +108,9 @@ The comment at the top of each script says what it does and why.
   writes `?` for a line break there, which other names match too, and
   names what came by that and is not to come (`take.extra`). `move`
   removes a folder on `take.extra` with all that is in it, so the agent
-  never names a folder that a path to come is in.
+  never names a folder that a path to come is in. A folder on
+  `take.paths` comes with all that is in it: restic names a file that
+  became a folder by its path alone.
 - In `drop.paths` a folder comes after what is in it.
 
 **Agents and images of different ages**
@@ -219,9 +221,10 @@ docker tag <id> kinesis-restic:dev
   that moment has the removal go where the link points: into its own copy,
   or the helper's own notes.
 - A file with more than one name (a hard link) is judged with the folders,
-  before the first path goes: the removal of one name moves the change
-  time of the others. When the app changes such a file in the seconds a
-  removal takes, and the other nodes removed it, the change goes with it.
+  before the first path comes or goes: the removal of one name, or a file
+  that comes in its place, moves the change time of the others. When the
+  app changes such a file while the take-in moves and removes, and the
+  other nodes removed it, the change goes with it.
 
 ## What the image carries
 

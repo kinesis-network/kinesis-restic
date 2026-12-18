@@ -318,6 +318,10 @@ func TestTakeInScripts(t *testing.T) {
 	// A file with two names, both of which the other node removed.
 	h.write("twin-a", "old")
 	must(t, os.Link(h.path("twin-a"), h.path("twin-b")))
+	// A file with two names: the other node changed one and removed the
+	// other.
+	h.write("pair-a", "old")
+	must(t, os.Link(h.path("pair-a"), h.path("pair-b")))
 	// A link the other node made a file of, and a link of the node's own
 	// that the other node removed a file behind.
 	h.write("target/keep", "kept")
@@ -340,9 +344,11 @@ func TestTakeInScripts(t *testing.T) {
 	h.write(".ksv/in/stale", "left")
 	must(t, os.WriteFile(filepath.Join(h.stamps, "drop.paths"), []byte("/keep.txt\n"), 0600))
 
-	take := []string{"/keep.txt", "/own.txt", "/dir/b", "/" + odd, "/.hidden", "/link", "/new/sub/f"}
+	take := []string{
+		"/keep.txt", "/own.txt", "/dir/b", "/" + odd, "/.hidden", "/link", "/new/sub/f", "/pair-a",
+	}
 	drop := []string{
-		"/own-gone.txt", "/gone.txt", "/a/x", "/twin-a", "/twin-b",
+		"/own-gone.txt", "/gone.txt", "/a/x", "/twin-a", "/twin-b", "/pair-b",
 		"/gone-dir/sub/f", "/gone-dir/sub", "/gone-dir", "/kept-dir/old", "/kept-dir",
 	}
 	must(t, h.takeIn(take, drop, func(staging string) {
@@ -354,6 +360,7 @@ func TestTakeInScripts(t *testing.T) {
 		stage(t, staging, ".hidden", "hidden")
 		stage(t, staging, "link", "a file now")
 		stage(t, staging, "new/sub/f", "f")
+		stage(t, staging, "pair-a", "theirs")
 	}))
 
 	equal(t, h.read("keep.txt"), "theirs", "a file the other node changed")
@@ -372,6 +379,10 @@ func TestTakeInScripts(t *testing.T) {
 	equal(t, h.read("kept-dir/new"), "mine", "a file the app made in a removed folder")
 	// Both names go, though the removal of one moved the other's change time.
 	check(t, !h.exists("twin-a") && !h.exists("twin-b"), "a name of a removed file is still there")
+	// So does the removed name of a file whose other name was replaced:
+	// the replacement moved its change time too.
+	equal(t, h.read("pair-a"), "theirs", "the changed name of a file with two names")
+	check(t, !h.exists("pair-b"), "the removed name of a file with two names is still there")
 	// The link is replaced by the file, and nothing went into its folder.
 	is, err := os.Lstat(h.path("link"))
 	must(t, err)
@@ -401,6 +412,15 @@ func TestTakeInScripts(t *testing.T) {
 	err = h.takeIn([]string{"/missing"}, nil, func(string) {})
 	check(t, err != nil && strings.Contains(err.Error(), "did not come: /missing"),
 		fmt.Sprintf("a file that did not come: %v", err))
+	// So does one that restic did not bring though the copy has a file of
+	// that name, and then nothing has moved and nothing is removed.
+	err = h.takeIn([]string{"/keep.txt", "/dir/c"}, []string{"/dir/a"}, func(staging string) {
+		stage(t, staging, "dir/c", "c")
+	})
+	check(t, err != nil && strings.Contains(err.Error(), "did not come: /keep.txt"),
+		fmt.Sprintf("a file of the copy that did not come: %v", err))
+	check(t, !h.exists("dir/c"), "a file moved though another did not come")
+	equal(t, h.read("dir/a"), "a", "a file was removed though one did not come")
 	// So does a take-in with no stamp of the node's own save.
 	must(t, os.Remove(filepath.Join(h.stamps, "began")))
 	check(t, h.takeIn(nil, nil, func(string) {}) != nil, "a take-in with no save of the node's own")
