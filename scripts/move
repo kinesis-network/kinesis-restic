@@ -36,7 +36,9 @@
 # place of one of those names. Those would then pass for the node's own and
 # stay behind. Just before it goes, of every other path (f): the app runs
 # all the while, and what it wrote a moment ago stays. A path that is no
-# longer what was asked about is asked about again.
+# longer what was asked about is asked about again: a folder that is none
+# now or the reverse, and a file with more than one name that is another
+# file now (by its inode number, which is noted with the path).
 #
 # Then it notes what stat says of what it moved and of the folders it moved
 # into: change time, inode number and path, and two slashes where the path
@@ -93,6 +95,8 @@ ask)
 		if [ "$k" != f ]; then
 			own "$t" && continue
 		fi
+		# A path begins with a slash: the number before it is the inode's.
+		[ "$k" != h ] || k="h$(stat -c %i "$t" 2>/dev/null)"
 		printf '%s%s\0' "$k" "$t" || exit 255
 	done
 	exit 0 ;;
@@ -100,6 +104,10 @@ drop)
 	for t; do
 		case "$t" in d*) k=d ;; h*) k=h ;; *) k=f ;; esac
 		t="${t#?}"
+		if [ "$k" = h ]; then
+			i="${t%%/*}"; t="/${t#*/}"
+			[ "$(stat -c %i "$t" 2>/dev/null)" = "$i" ] || k=f
+		fi
 		linked "$t" && continue
 		if [ -d "$t" ] && [ ! -L "$t" ]; then
 			if [ "$k" != d ]; then

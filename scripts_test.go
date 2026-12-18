@@ -499,6 +499,48 @@ func TestTakeInOfANameWithAnyByte(t *testing.T) {
 		fmt.Sprintf("a file that did not come: %v", err))
 }
 
+// step runs one step of move with paths as its arguments, as move itself
+// does through xargs, and gives what the step printed.
+func (h *helper) step(args ...string) string {
+	h.t.Helper()
+	file := filepath.Join(h.scripts, "move")
+	cmd, path := exec.Command(file, args...), os.Getenv("PATH")
+	if tools := os.Getenv("HELPER_TOOLS"); tools != "" {
+		cmd = exec.Command(filepath.Join(tools, "sh"), append([]string{file}, args...)...)
+		path = tools
+	}
+	cmd.Env = []string{"PATH=" + path, "KSV_STAMPS=" + h.stamps, "KSV_VOLUME=" + h.volume}
+	out, err := cmd.Output()
+	must(h.t, err)
+	return string(out)
+}
+
+// A file with more than one name is asked about before the first path
+// comes or goes, and removed later without a second question. When the
+// app has put another file in its place by then, that one is the app's
+// own, and stays.
+func TestMoveAsksAgainAboutAFileThatIsAnotherNow(t *testing.T) {
+	h := newHelper(t)
+	for _, name := range []string{"same", "other"} {
+		h.write(name, "old")
+		must(t, os.Link(h.path(name), h.path(name+"-twin")))
+	}
+	aSecond()
+	h.ok("begin")
+	h.ok("settle")
+	asked := h.step("ask", "/same", "/other")
+	paths := strings.Split(strings.TrimSuffix(asked, "\x00"), "\x00")
+	check(t, len(paths) == 2 && strings.HasPrefix(paths[0], "h") && strings.HasPrefix(paths[1], "h"),
+		fmt.Sprintf("what was asked about two files with two names: %q", asked))
+	// The app saves one of them anew, as many do: a file beside it, moved
+	// into its place.
+	h.write("other.new", "the app's")
+	must(t, os.Rename(h.path("other.new"), h.path("other")))
+	h.step(append([]string{"drop"}, paths...)...)
+	check(t, !h.exists("same"), "a file with two names that the other node removed is there")
+	equal(t, h.read("other"), "the app's", "a file the app put in a removed file's place")
+}
+
 // The app can write the staging folder too. A name with line breaks in it
 // that reads as options of find is a name and no more: the file comes as
 // any other, and nothing is run.
